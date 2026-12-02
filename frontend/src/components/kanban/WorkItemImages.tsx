@@ -9,9 +9,10 @@ import {
 import { getApiErrorMessage } from '../../lib/api-client';
 import type { WorkItem, WorkItemAttachment } from '../../types/work-item';
 import { imagesFromClipboard, validateImageFile } from '../../lib/work-item-extras';
+import { ImageGallery } from '../common/ImageGallery';
 
-// Imagenes adjuntas a una tarea (capturas, mockups). Se muestran como miniaturas y se abren
-// en grande con un click. Como la API pide token, cada imagen se baja con axios y se muestra
+// Imagenes adjuntas a una tarea (capturas, mockups). Se muestran como miniaturas y con un click
+// se abren en el visor (ImageGallery), que recorre todas las imagenes de la tarea. Como la API pide token, cada imagen se baja con axios y se muestra
 // con un object URL (ver fetchWorkItemImageBlob).
 
 function useImageUrl(workItemId: string, attachmentId: string) {
@@ -40,7 +41,7 @@ function Thumbnail({
 }: {
   workItemId: string;
   attachment: WorkItemAttachment;
-  onOpen: (url: string, attachment: WorkItemAttachment) => void;
+  onOpen: () => void;
   // Sin onDelete (ej. perfil QA) la miniatura no ofrece quitar la imagen.
   onDelete?: () => void;
   deleting: boolean;
@@ -53,8 +54,8 @@ function Thumbnail({
       {url ? (
         <button
           type="button"
-          onClick={() => onOpen(url, attachment)}
-          className="h-full w-full"
+          onClick={onOpen}
+          className="h-full w-full cursor-zoom-in"
           title={attachment.fileName}
         >
           <img src={url} alt={attachment.fileName} className="h-full w-full object-cover" />
@@ -99,53 +100,6 @@ function Thumbnail({
   );
 }
 
-export function ImageLightbox({
-  url,
-  fileName,
-  onClose,
-}: {
-  url: string;
-  fileName: string;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/80 p-4"
-      onClick={onClose}
-    >
-      <img
-        src={url}
-        alt={fileName}
-        className="max-h-[85vh] max-w-full rounded-lg object-contain shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      />
-      <div className="mt-3 flex items-center gap-4 text-sm text-white/90">
-        <span className="truncate">{fileName}</span>
-        <a
-          href={url}
-          download={fileName}
-          onClick={(e) => e.stopPropagation()}
-          className="rounded bg-white/15 px-2 py-1 text-xs hover:bg-white/25"
-        >
-          Descargar
-        </a>
-        <button
-          onClick={onClose}
-          className="rounded bg-white/15 px-2 py-1 text-xs hover:bg-white/25"
-        >
-          Cerrar
-        </button>
-      </div>
-    </div>
-  );
-}
-
 // Seccion "Imagenes" del detalle de la tarea: ver, agregar (boton o Ctrl+V) y quitar.
 export function WorkItemImagesSection({
   item,
@@ -157,10 +111,7 @@ export function WorkItemImagesSection({
   const queryClient = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{
-    url: string;
-    fileName: string;
-  } | null>(null);
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   const attachments = item.attachments ?? [];
 
   const uploadMutation = useMutation({
@@ -237,12 +188,12 @@ export function WorkItemImagesSection({
       )}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {attachments.map((a) => (
+          {attachments.map((a, i) => (
             <Thumbnail
               key={a.id}
               workItemId={item.id}
               attachment={a}
-              onOpen={(url, att) => setPreview({ url, fileName: att.fileName })}
+              onOpen={() => setGalleryIndex(i)}
               onDelete={canDelete ? () => deleteMutation.mutate(a.id) : undefined}
               deleting={deleteMutation.isPending}
             />
@@ -250,11 +201,16 @@ export function WorkItemImagesSection({
         </div>
       )}
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
-      {preview && (
-        <ImageLightbox
-          url={preview.url}
-          fileName={preview.fileName}
-          onClose={() => setPreview(null)}
+      {galleryIndex !== null && (
+        <ImageGallery
+          images={attachments.map((a) => ({
+            key: a.id,
+            fileName: a.fileName,
+            workItemId: item.id,
+            attachmentId: a.id,
+          }))}
+          startIndex={galleryIndex}
+          onClose={() => setGalleryIndex(null)}
         />
       )}
     </div>

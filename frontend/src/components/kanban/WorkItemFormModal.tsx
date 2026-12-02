@@ -17,20 +17,31 @@ import {
   parseChecklistLines,
   validateImageFile,
 } from '../../lib/work-item-extras';
+import { ImageGallery } from '../common/ImageGallery';
 
 // Miniaturas de las imagenes elegidas antes de crear la tarea (todavia no subidas).
 export function PendingImages({ files, onRemove }: { files: File[]; onRemove: (index: number) => void }) {
   const urls = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
   useEffect(() => () => urls.forEach((u) => URL.revokeObjectURL(u)), [urls]);
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
   return (
     <div className="mt-2 flex flex-wrap gap-2">
+      {galleryIndex !== null && galleryIndex < files.length && (
+        <ImageGallery
+          images={files.map((f, i) => ({ key: urls[i], fileName: f.name, url: urls[i] }))}
+          startIndex={galleryIndex}
+          onClose={() => setGalleryIndex(null)}
+        />
+      )}
       {files.map((f, i) => (
         <div
           key={`${f.name}-${i}`}
           className="group relative h-20 w-20 overflow-hidden rounded-lg border border-slate-200"
           title={f.name}
         >
-          <img src={urls[i]} alt={f.name} className="h-full w-full object-cover" />
+          <button type="button" onClick={() => setGalleryIndex(i)} className="h-full w-full cursor-zoom-in">
+            <img src={urls[i]} alt={f.name} className="h-full w-full object-cover" />
+          </button>
           <button
             type="button"
             onClick={() => onRemove(i)}
