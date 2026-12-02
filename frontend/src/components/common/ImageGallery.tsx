@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { fetchWorkItemImageBlob } from "../../lib/work-items-api";
@@ -83,6 +83,10 @@ export function ImageGallery({
     total > 1 ? (dir) => (dir > 0 ? next() : prev()) : undefined,
   );
   const { acercar, alejar, reset } = zoom;
+  const activeThumb = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    activeThumb.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [index]);
 
   useEffect(() => {
     // En captura y frenando la propagacion, para que Esc no cierre tambien el modal de abajo.
@@ -254,12 +258,15 @@ export function ImageGallery({
 
       {total > 1 && (
         <div
-          className="flex justify-center gap-2 overflow-x-auto px-4 py-3"
+          className="overflow-x-auto px-4 py-3"
           onClick={(e) => e.stopPropagation()}
         >
+          {/* w-max + mx-auto: centrada si entra; si no, se desplaza sin cortar las primeras. */}
+          <div className="mx-auto flex w-max gap-2">
           {images.map((img, i) => (
             <button
               key={img.key}
+              ref={i === index ? activeThumb : undefined}
               type="button"
               onClick={() => setIndex(i)}
               className={`h-14 w-14 shrink-0 overflow-hidden rounded border-2 ${
@@ -285,6 +292,7 @@ export function ImageGallery({
               />
             </button>
           ))}
+          </div>
         </div>
       )}
     </div>,
