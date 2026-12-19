@@ -7,7 +7,7 @@ import type { WorkItem, WorkItemArea, WorkItemStatus } from '../types/work-item'
 import { KanbanColumn } from '../components/kanban/KanbanColumn';
 import { WorkItemFormModal } from '../components/kanban/WorkItemFormModal';
 import { WorkItemDetailModal } from '../components/kanban/WorkItemDetailModal';
-import { QaReportFormModal } from '../components/kanban/QaReportFormModal';
+import { QaReportFormModal, canQaModifyReport } from '../components/kanban/QaReportFormModal';
 import { QaProgressSummary } from '../components/kanban/QaProgressSummary';
 import { useAuth } from '../app/auth/AuthContext';
 import { isQaRestricted } from '../config/roles';
@@ -19,7 +19,8 @@ export function TareasPage() {
   const { user } = useAuth();
   // Perfil QA: ve todas las columnas pero solo sus reportes y las tarjetas tildadas "Visible
   // para QA" (lo filtra el backend), carga
-  // reportes nuevos en "QA / Reportes" y no mueve ni edita tarjetas.
+  // reportes nuevos en "QA / Reportes" y no mueve tarjetas. Solo edita o elimina sus propios
+  // reportes mientras sigan sin tomar.
   const qa = isQaRestricted(user);
   const [searchParams, setSearchParams] = useSearchParams();
   const [formModal, setFormModal] = useState<
@@ -214,7 +215,13 @@ export function TareasPage() {
         ) : (
           <WorkItemFormModal onClose={() => setFormModal({ mode: 'closed' })} />
         ))}
-      {formModal.mode === 'edit' && (
+      {formModal.mode === 'edit' && qa && (
+        <QaReportFormModal
+          report={formModal.item}
+          onClose={() => setFormModal({ mode: 'closed' })}
+        />
+      )}
+      {formModal.mode === 'edit' && !qa && (
         <WorkItemFormModal
           workItem={formModal.item}
           onClose={() => setFormModal({ mode: 'closed' })}
@@ -225,6 +232,7 @@ export function TareasPage() {
           item={selected}
           onClose={() => setSelectedItem(null)}
           readOnly={qa}
+          canEdit={!qa || canQaModifyReport(selected, user?.id)}
           onEdit={(item) => {
             setSelectedItem(null);
             setFormModal({ mode: 'edit', item });

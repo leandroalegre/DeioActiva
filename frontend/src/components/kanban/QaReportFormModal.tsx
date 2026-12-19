@@ -3,35 +3,58 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ACCEPTED_IMAGE_TYPES,
   createWorkItem,
+  deleteWorkItem,
+  updateWorkItem,
   uploadWorkItemImage,
 } from '../../lib/work-items-api';
 import { fetchModuleTree, flattenModules } from '../../lib/modules-api';
 import { getApiErrorMessage } from '../../lib/api-client';
 import { WORK_ITEM_PRIORITIES } from '../../types/work-item';
-import type { WorkItemPriority } from '../../types/work-item';
+import type { WorkItem, WorkItemPriority, WorkItemStatus } from '../../types/work-item';
 import { imagesFromClipboard, validateImageFile } from '../../lib/work-item-extras';
 import { PendingImages } from './WorkItemFormModal';
 
 const inputClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500';
 
+// Estados "sin tomar": nadie del equipo empezo a trabajar el reporte. Mientras siga asi, quien
+// lo cargo lo puede editar o eliminar (el backend valida lo mismo, ver assertQaCanModify).
+const QA_UNTAKEN_STATUSES: WorkItemStatus[] = ['QA_REPORT', 'PENDING'];
+
+// Modulo automatico de los reportes cargados sin seccion (ver WorkItemsService.qaModuleId).
+const QA_MODULE_SLUG = 'reportes-qa';
+
+export function canQaModifyReport(item: WorkItem, userId?: string): boolean {
+  return !!userId && item.createdById === userId && QA_UNTAKEN_STATUSES.includes(item.status);
+}
+
 // Formulario simple del perfil QA para reportar un problema encontrado al usar el sistema.
 // El reporte entra siempre en la columna "QA / Reportes"; el equipo define la prioridad real,
 // el modulo definitivo y a quien se asigna cuando hace el triage.
-export function QaReportFormModal({ onClose }: { onClose: () => void }) {
+// Con `report` el formulario edita ese reporte (y permite eliminarlo) mientras siga sin tomar.
+export function QaReportFormModal({ onClose, report }: { onClose: () => void; report?: WorkItem }) {
+  const isEditing = !!report;
   const queryClient = useQueryClient();
   const imageInputRef = useRef<HTMLInputElement>(null);
-  const { data: moduleTree } = useQuery({ queryKey: ['modules'], queryFn: fetchModuleTree });
+  const { data: moduleTree } = useQuery({
+    queryKey: ['modules'],
+    queryFn: fetchModuleTree,
+  });
   const moduleOptions = flattenModules(moduleTree ?? []);
 
-  const [title, setTitle] = useState('');
-  const [establishment, setEstablishment] = useState('');
-  const [moduleId, setModuleId] = useState('');
-  const [suggestedPriority, setSuggestedPriority] = useState<WorkItemPriority>('MEDIUM');
-  const [description, setDescription] = useState('');
+  const [title, setTitle] = useState(report?.title ?? '');
+  const [establishment, setEstablishment] = useState(report?.establishment ?? '');
+  const [moduleId, setModuleId] = useState(
+    report && report.module?.slug !== QA_MODULE_SLUG ? report.moduleId : '',
+  );
+  const [suggestedPriority, setSuggestedPriority] = useState<WorkItemPriority>(
+    report?.suggestedPriority ?? 'MEDIUM',
+  );
+  const [description, setDescription] = useState(report?.description ?? '');
   const [images, setImages] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   function addImages(files: File[]) {
     const problems = files.map(validateImageFile).filter((p): p is string => Boolean(p));
@@ -39,6 +62,34 @@ export function QaReportFormModal({ onClose }: { onClose: () => void }) {
     const valid = files.filter((f) => !validateImageFile(f));
     if (valid.length) setImages((prev) => [...prev, ...valid].slice(0, 10));
   }
+
+  const editMutation = useMutation({
+    mutationFn: () =>
+      updateWorkItem(report!.id, {
+        title: title.trim(),
+        // Si se deja "No sé / no aplica" no se toca el modulo actual.
+        moduleId: moduleId || undefined,
+        establishment: establishment.trim(),
+        suggestedPriority,
+        description: description.trim(),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['work-items'] });
+      onClose();
+    },
+    onError: (err) =>
+      setError(getApiErrorMessage(err, 'No se pudo guardar el reporte. Intentá de nuevo.')),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: () => deleteWorkItem(report!.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['work-items'] });
+      onClose();
+    },
+    onError: (err) =>
+      setError(getApiErrorMessage(err, 'No se pudo eliminar el reporte. Intentá de nuevo.')),
+  });
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -81,7 +132,8 @@ export function QaReportFormModal({ onClose }: { onClose: () => void }) {
       setError('Contá en una línea qué pasó.');
       return;
     }
-    mutation.mutate();
+    if (isEditing) editMutation.mutate();
+    else mutation.mutate();
   }
 
   return (
@@ -96,10 +148,13 @@ export function QaReportFormModal({ onClose }: { onClose: () => void }) {
           }
         }}
       >
-        <h2 className="mb-1 text-lg font-semibold text-slate-800">Reportar un problema</h2>
+        <h2 className="mb-1 text-lg font-semibold text-slate-800">
+          {isEditing ? 'Editar reporte' : 'Reportar un problema'}
+        </h2>
         <p className="mb-4 text-xs text-slate-500">
-          El reporte queda en la columna “QA / Reportes”. El equipo lo prioriza y vas a poder seguir
-          su avance en el tablero.
+          {isEditing
+            ? 'Podés corregir o eliminar el reporte mientras el equipo no lo haya tomado.'
+            : 'El reporte queda en la columna “QA / Reportes”. El equipo lo prioriza y vas a poder seguir su avance en el tablero.'}
         </p>
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
@@ -175,57 +230,96 @@ export function QaReportFormModal({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-sm font-medium text-slate-700">Capturas</label>
-            <button
-              type="button"
-              onClick={() => imageInputRef.current?.click()}
-              className="w-full rounded-lg border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-500 hover:border-brand-400 hover:bg-brand-50"
-            >
-              📎 Adjuntar captura — o pegala con Ctrl+V
-            </button>
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept={ACCEPTED_IMAGE_TYPES}
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                addImages(Array.from(e.target.files ?? []));
-                e.target.value = '';
-              }}
-            />
-            {images.length > 0 && (
-              <PendingImages
-                files={images}
-                onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
+          {!isEditing && (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-slate-700">Capturas</label>
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                className="w-full rounded-lg border border-dashed border-slate-300 px-3 py-3 text-sm text-slate-500 hover:border-brand-400 hover:bg-brand-50"
+              >
+                📎 Adjuntar captura — o pegala con Ctrl+V
+              </button>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept={ACCEPTED_IMAGE_TYPES}
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  addImages(Array.from(e.target.files ?? []));
+                  e.target.value = '';
+                }}
               />
-            )}
-          </div>
+              {images.length > 0 && (
+                <PendingImages
+                  files={images}
+                  onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
+                />
+              )}
+            </div>
+          )}
 
           {error && <p className="text-sm text-red-600">{error}</p>}
           {uploadWarning && (
             <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-700">{uploadWarning}</p>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              {uploadWarning ? 'Cerrar' : 'Cancelar'}
-            </button>
-            {!uploadWarning && (
+          {confirmDelete ? (
+            // Al confirmar el borrado, la pregunta reemplaza los botones del formulario.
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <span className="mr-auto text-sm text-slate-700">¿Eliminar este reporte?</span>
               <button
-                type="submit"
-                disabled={mutation.isPending}
-                className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
               >
-                {mutation.isPending ? 'Enviando...' : 'Enviar reporte'}
+                No
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => deleteMutation.mutate()}
+                disabled={deleteMutation.isPending}
+                className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleteMutation.isPending ? 'Eliminando...' : 'Sí, eliminar'}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="mr-auto text-sm text-slate-400 hover:text-red-600"
+                >
+                  Eliminar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                {uploadWarning ? 'Cerrar' : 'Cancelar'}
+              </button>
+              {!uploadWarning && (
+                <button
+                  type="submit"
+                  disabled={mutation.isPending || editMutation.isPending}
+                  className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
+                >
+                  {isEditing
+                    ? editMutation.isPending
+                      ? 'Guardando...'
+                      : 'Guardar'
+                    : mutation.isPending
+                      ? 'Enviando...'
+                      : 'Enviar reporte'}
+                </button>
+              )}
+            </div>
+          )}
         </form>
       </div>
     </div>

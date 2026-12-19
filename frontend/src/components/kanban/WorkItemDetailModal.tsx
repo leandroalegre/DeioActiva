@@ -34,12 +34,15 @@ export function WorkItemDetailModal({
   onClose,
   onEdit,
   readOnly = false,
+  canEdit = !readOnly,
 }: {
   item: WorkItem;
   onClose: () => void;
   onEdit: (item: WorkItem) => void;
   // Perfil QA: ve su reporte y comenta, pero no edita la tarea ni el checklist.
   readOnly?: boolean;
+  // Muestra "Editar" aunque sea de solo lectura: el perfil QA con su reporte sin tomar.
+  canEdit?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
@@ -112,7 +115,7 @@ export function WorkItemDetailModal({
         <div className="mb-1 flex items-start justify-between gap-3">
           <h2 className="min-w-0 break-words text-lg font-semibold text-slate-800">{item.title}</h2>
           <div className="flex shrink-0 items-center gap-2">
-            {!readOnly && (
+            {canEdit && (
               <button
                 onClick={() => onEdit(item)}
                 className="rounded px-2 py-1 text-xs font-medium text-brand-600 hover:bg-brand-50"
