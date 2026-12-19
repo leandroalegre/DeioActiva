@@ -265,59 +265,61 @@ export function QaReportFormModal({ onClose, report }: { onClose: () => void; re
             <p className="rounded bg-amber-50 px-2 py-1 text-sm text-amber-700">{uploadWarning}</p>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-            {isEditing && !confirmDelete && (
+          {confirmDelete ? (
+            // Al confirmar el borrado, la pregunta reemplaza los botones del formulario.
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <span className="mr-auto text-sm text-slate-700">¿Eliminar este reporte?</span>
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="mr-auto rounded-lg px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50"
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
               >
-                Eliminar reporte
+                No
               </button>
-            )}
-            {isEditing && confirmDelete && (
-              <div className="mr-auto flex items-center gap-2">
-                <span className="text-xs text-red-600">¿Eliminar? No se puede deshacer.</span>
-                <button
-                  type="button"
-                  onClick={() => deleteMutation.mutate()}
-                  disabled={deleteMutation.isPending}
-                  className="rounded-lg bg-red-600 px-2 py-1 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                >
-                  {deleteMutation.isPending ? 'Eliminando...' : 'Sí, eliminar'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100"
-                >
-                  No
-                </button>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
-            >
-              {uploadWarning ? 'Cerrar' : 'Cancelar'}
-            </button>
-            {!uploadWarning && (
               <button
-                type="submit"
-                disabled={mutation.isPending || editMutation.isPending}
-                className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
+                type="button"
+                onClick={() => deleteMutation.mutate()}
+                disabled={deleteMutation.isPending}
+                className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
               >
-                {isEditing
-                  ? editMutation.isPending
-                    ? 'Guardando...'
-                    : 'Guardar cambios'
-                  : mutation.isPending
-                    ? 'Enviando...'
-                    : 'Enviar reporte'}
+                {deleteMutation.isPending ? 'Eliminando...' : 'Sí, eliminar'}
               </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-2 pt-2">
+              {isEditing && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="mr-auto text-sm text-slate-400 hover:text-red-600"
+                >
+                  Eliminar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                {uploadWarning ? 'Cerrar' : 'Cancelar'}
+              </button>
+              {!uploadWarning && (
+                <button
+                  type="submit"
+                  disabled={mutation.isPending || editMutation.isPending}
+                  className="rounded-lg bg-brand-500 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-600 disabled:opacity-60"
+                >
+                  {isEditing
+                    ? editMutation.isPending
+                      ? 'Guardando...'
+                      : 'Guardar'
+                    : mutation.isPending
+                      ? 'Enviando...'
+                      : 'Enviar reporte'}
+                </button>
+              )}
+            </div>
+          )}
         </form>
       </div>
     </div>
