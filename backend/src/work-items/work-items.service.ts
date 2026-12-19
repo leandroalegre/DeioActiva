@@ -16,7 +16,7 @@ import { PaginatedResult } from '../common/dto/pagination-query.dto';
 import { syncMeetingPointsWithWorkItem } from '../meetings/meeting-point-sync';
 import { AuthenticatedUser } from '../auth/types/authenticated-user.type';
 import { isQaRestricted } from '../common/constants/roles.constant';
-import { isVisibleToQaUser, qaVisibilityWhere } from './work-item-access';
+import { assertQaCanModify, isVisibleToQaUser, qaVisibilityWhere } from './work-item-access';
 import { NotificationsService } from '../notifications/notifications.service';
 
 // Modulo donde caen los reportes QA que no indican modulo. Se crea la primera vez que hace falta.
@@ -178,8 +178,24 @@ export class WorkItemsService {
     return workItem;
   }
 
-  async update(id: string, dto: UpdateWorkItemDto, userId: string) {
-    const before = await this.findOne(id);
+  // Datos que un usuario QA puede corregir de su propio reporte mientras siga sin tomar.
+  // Estado, prioridad, asignacion, fechas, etc. los sigue manejando el equipo.
+  private qaEditableFields(dto: UpdateWorkItemDto): UpdateWorkItemDto {
+    const allowed: UpdateWorkItemDto = {};
+    if (dto.title !== undefined) allowed.title = dto.title;
+    if (dto.description !== undefined) allowed.description = dto.description;
+    if (dto.establishment !== undefined) allowed.establishment = dto.establishment.trim();
+    if (dto.suggestedPriority !== undefined) allowed.suggestedPriority = dto.suggestedPriority;
+    if (dto.moduleId) allowed.moduleId = dto.moduleId;
+    return allowed;
+  }
+
+  async update(id: string, rawDto: UpdateWorkItemDto, user: AuthenticatedUser) {
+    const userId = user.id;
+    const qa = isQaRestricted(user);
+    const before = await this.findOne(id, user);
+    if (qa) assertQaCanModify(before, user);
+    const dto = qa ? this.qaEditableFields(rawDto) : rawDto;
 
     const { plannedStart, plannedEnd, dueDate, actualStart, actualEnd, ...rest } = dto;
 
@@ -238,8 +254,9 @@ export class WorkItemsService {
   // Borrado definitivo (a pedido: antes la unica forma de "sacar" una tarea era moverla a
   // DISCARDED, que la deja visible en el Kanban para siempre). Los comentarios y el historial
   // de la tarea tienen onDelete: Cascade en el schema, asi que se limpian solos.
-  async remove(id: string) {
-    await this.findOne(id);
+  async remove(id: string, user?: AuthenticatedUser) {
+    const workItem = await this.findOne(id, user);
+    if (isQaRestricted(user)) assertQaCanModify(workItem, user!);
     // Tablas MyISAM (sin foreign keys): los onDelete del schema no se aplican, asi que se
     // limpian a mano los comentarios/historial/checklist/imagenes y se desvinculan los puntos de reunion.
     await this.prisma.$transaction([

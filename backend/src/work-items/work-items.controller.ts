@@ -15,8 +15,9 @@ import { ROLE_CODES } from '../common/constants/roles.constant';
 export class WorkItemsController {
   constructor(private readonly workItemsService: WorkItemsService) {}
 
-  // El perfil QA lee y crea (solo sus tarjetas, ver WorkItemsService); no edita, no mueve
-  // de columna y no borra: PATCH y DELETE no estan habilitados para el.
+  // El perfil QA lee y crea (solo sus tarjetas, ver WorkItemsService). Editar y eliminar
+  // solo puede sus propios reportes mientras sigan sin tomar (ver assertQaCanModify), y al
+  // editar solo cambia los datos del reporte: no mueve de columna ni prioriza.
   @ScopedRolesAllowed(ROLE_CODES.QA)
   @Get()
   findAll(@Query() query: QueryWorkItemsDto, @CurrentUser() user: AuthenticatedUser) {
@@ -35,18 +36,20 @@ export class WorkItemsController {
     return this.workItemsService.create(dto, user);
   }
 
+  @ScopedRolesAllowed(ROLE_CODES.QA)
   @Patch(':id')
   update(
     @Param('id') id: string,
     @Body() dto: UpdateWorkItemDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.workItemsService.update(id, dto, user.id);
+    return this.workItemsService.update(id, dto, user);
   }
 
+  @ScopedRolesAllowed(ROLE_CODES.QA)
   @Delete(':id')
   @HttpCode(204)
-  remove(@Param('id') id: string) {
-    return this.workItemsService.remove(id);
+  remove(@Param('id') id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.workItemsService.remove(id, user);
   }
 }
